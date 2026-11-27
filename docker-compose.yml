@@ -4,71 +4,43 @@ services:
   neo4j:
     image: neo4j:5.26-community
     environment:
-      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-fraudmesh123}
+      # Graph Data Science library (connected components, Louvain, PageRank).
       # Downloaded on first start (needs internet), then cached in the plugins volume.
-      NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
-      NEO4J_dbms_security_procedures_unrestricted: gds.*,apoc.*
-      NEO4J_dbms_security_procedures_allowlist: gds.*,apoc.*
-      NEO4J_server_memory_heap_initial__size: 512m
-      NEO4J_server_memory_heap_max__size: 1G
-      NEO4J_server_memory_pagecache_size: 512m
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: gds.*
     ports:
-      - "7474:7474" # Neo4j Browser
-      - "7687:7687" # Bolt
+      - "7474:7474" # Neo4j Browser: http://localhost:7474
+      - "7687:7687" # Bolt protocol, used by the Python code
     volumes:
       - neo4j_data:/data
       - neo4j_plugins:/plugins
-      - neo4j_logs:/logs
     healthcheck:
-      # NEO4J_AUTH is "user/password"; split it so the password lives in one place.
-      test: ["CMD-SHELL", "cypher-shell -u \"$${NEO4J_AUTH%%/*}\" -p \"$${NEO4J_AUTH#*/}\" 'RETURN 1' || exit 1"]
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#*/}\" 'RETURN 1' || exit 1"]
       interval: 10s
-      timeout: 10s
       retries: 20
-      start_period: 60s
+      start_period: 40s
 
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-fraudmesh}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-fraudmesh}
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  backend:
+  api:
     build: ./backend
-    env_file: .env
     environment:
       NEO4J_URI: bolt://neo4j:7687
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-fraudmesh123}
+    volumes:
+      - ./cypher:/app/cypher:ro # the queries live in one place: ../cypher
     ports:
       - "8000:8000"
-    volumes:
-      - ./data:/app/data # generated ground_truth.json lands in the repo's data/ folder
     depends_on:
       neo4j:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
 
-  frontend:
+  web:
     build: ./frontend
-    environment:
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
       - "5173:5173"
     depends_on:
-      - backend
+      - api
 
 volumes:
   neo4j_data:
   neo4j_plugins:
-  neo4j_logs:
-  postgres_data:

@@ -1,19 +1,14 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    host: true, // listen on 0.0.0.0 so the dev server is reachable from outside Docker
+    host: true, // reachable from outside the Docker container
     port: 5173,
   },
   build: {
-    chunkSizeWarningLimit: 1500, // cytoscape + recharts; fine for an internal dashboard
-  },
-  test: {
-    environment: "jsdom",
-    globals: true, // lets Testing Library clean up the DOM after each test
-    setupFiles: ["./src/test/setup.ts"],
+    chunkSizeWarningLimit: 1000, // cytoscape is large; fine for a demo
   },
 });

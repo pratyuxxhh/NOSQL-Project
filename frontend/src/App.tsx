@@ -1,55 +1,59 @@
-import type { ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import type { Role } from "./api/client";
-import { AuthProvider, useAuth } from "./auth/AuthContext";
-import { Layout } from "./components/Layout";
-import Admin from "./pages/Admin";
+import { useEffect, useState } from "react";
+import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import Alerts from "./pages/Alerts";
-import Audit from "./pages/Audit";
-import Comparison from "./pages/Comparison";
-import GraphExplorer from "./pages/GraphExplorer";
-import Login from "./pages/Login";
-import Overview from "./pages/Overview";
+import FullGraph from "./pages/FullGraph";
 import PathFinder from "./pages/PathFinder";
-import Performance from "./pages/Performance";
-import RiskPropagation from "./pages/RiskPropagation";
-import { RingDetailPage, RingList } from "./pages/Rings";
+import Rings from "./pages/Rings";
+import RulesVsGraph from "./pages/RulesVsGraph";
 
-function RequireAuth({ role = "VIEWER", children }: { role?: Role; children: ReactNode }) {
-  const { user, can } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
-  if (!can(role)) return <p className="text-sm">You need the {role} role to see this page.</p>;
-  return <>{children}</>;
-}
-
-export function AppRoutes() {
-  return (
-    <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route element={<RequireAuth><Layout /></RequireAuth>}>
-        <Route index element={<Overview />} />
-        <Route path="rings" element={<RingList />} />
-        <Route path="rings/:id" element={<RingDetailPage />} />
-        <Route path="explorer" element={<GraphExplorer />} />
-        <Route path="paths" element={<PathFinder />} />
-        <Route path="propagation" element={<RiskPropagation />} />
-        <Route path="alerts" element={<Alerts />} />
-        <Route path="comparison" element={<Comparison />} />
-        <Route path="performance" element={<Performance />} />
-        <Route path="admin" element={<RequireAuth role="ADMIN"><Admin /></RequireAuth>} />
-        <Route path="audit" element={<RequireAuth role="ADMIN"><Audit /></RequireAuth>} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  );
-}
+const NAV = [
+  { to: "/rings", label: "Rings & Graph" },
+  { to: "/full-graph", label: "Full Graph" },
+  { to: "/paths", label: "Path Finder" },
+  { to: "/alerts", label: "Alerts" },
+  { to: "/rules-vs-graph", label: "Rules vs Graph" },
+];
 
 export default function App() {
+  const [dark, setDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
+
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
-    </AuthProvider>
+    <BrowserRouter>
+      <div className="min-h-screen md:flex">
+        <aside className="border-b border-slate-200 bg-white p-3 md:h-screen md:w-52 md:shrink-0 md:border-r md:border-b-0 dark:border-slate-800 dark:bg-slate-900">
+          <div className="px-2 text-lg font-bold">FraudMesh</div>
+          <div className="mb-3 px-2 text-xs text-slate-500">Fraud rings with Neo4j</div>
+          <nav className="flex gap-1 overflow-x-auto md:block">
+            {NAV.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `block rounded-md px-3 py-1.5 text-sm whitespace-nowrap ${isActive ? "bg-blue-600 text-white" : "hover:bg-slate-100 dark:hover:bg-slate-800"}`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <button className="mt-3 ml-2 text-xs text-slate-500 underline" onClick={() => setDark(!dark)}>
+            {dark ? "Light mode" : "Dark mode"}
+          </button>
+        </aside>
+        <main className="min-w-0 flex-1 p-4 md:p-6">
+          <Routes>
+            <Route path="/rings" element={<Rings />} />
+            <Route path="/full-graph" element={<FullGraph />} />
+            <Route path="/paths" element={<PathFinder />} />
+            <Route path="/alerts" element={<Alerts />} />
+            <Route path="/rules-vs-graph" element={<RulesVsGraph />} />
+            <Route path="*" element={<Navigate to="/rings" replace />} />
+          </Routes>
+        </main>
+      </div>
+    </BrowserRouter>
   );
 }
