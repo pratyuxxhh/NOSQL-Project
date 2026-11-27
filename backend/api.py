@@ -213,8 +213,10 @@ def comparison():
     graph = set(records[0]["ids"])
     flagged, _, _ = driver.execute_query("MATCH (a:Account {is_flagged: true}) RETURN collect(a.id) AS ids")
     rules -= set(flagged[0]["ids"])
-    # Ground truth for the demo data: ordinary customers are A01-A40; everything else
-    # (F.., M.., C.., L.. and NEW1) was planted as part of a ring (see fraudmesh.py).
+    everyone, _, _ = driver.execute_query("MATCH (a:Account) RETURN collect(a.id) AS ids")
+    hidden = set(everyone[0]["ids"]) - set(flagged[0]["ids"])
+    # Ground truth for the demo data: ordinary customers are A01-A41; everything else
+    # (F, M, C, L, T, X, R and NEW1) was planted as fraud (see fraudmesh.py).
     def truly_fraud(ids: set[str]) -> list[str]:
         return sorted(i for i in ids if not i.startswith("A"))
 
@@ -222,6 +224,7 @@ def comparison():
         "rules": {"accounts": sorted(rules), "real_fraud": truly_fraud(rules)},
         "graph": {"accounts": sorted(graph), "real_fraud": truly_fraud(graph)},
         "only_graph": sorted(graph - rules),
+        "missed": truly_fraud(hidden - graph - rules),
         "only_rules": sorted(rules - graph),
         "rules_explained": "transaction amount >= 50,000 OR merchant risk HIGH, judged one transaction at a time",
         "graph_explained": "member of a detected ring, or propagated risk >= 0.3",

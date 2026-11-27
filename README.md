@@ -140,7 +140,7 @@ WHERE a1.id < a2.id
 MERGE (a1)-[:SHARED_DEVICE {device: d.id}]->(a2);
 ```
 
-In words: "find two accounts pointing at the same device, and link them". `a1.id < a2.id` stores each pair only once. `MERGE` creates the link only if it does not already exist. Cards, addresses and phones work the same way.
+In words: "find two accounts pointing at the same device, and link them". The real query also skips two accounts that belong to the same person. `a1.id < a2.id` stores each pair only once. `MERGE` creates the link only if it does not already exist. Cards, addresses and phones work the same way.
 
 ### Step 3: Ask questions about the connections
 [03_queries.cypher](cypher/03_queries.cypher)
@@ -219,7 +219,9 @@ Dashboard (React)  →  API (Python)  →  Neo4j + GDS
 
 ## 6. The demo data
 
-The data is made up: **59 accounts and 194 transactions**, with four rings placed on purpose.
+The data is made up: **71 accounts and 229 transactions**. Fraud patterns and tricky cases are placed on purpose.
+
+### Main fraud patterns
 
 | Accounts | The story | Already flagged |
 |---|---|---|
@@ -227,7 +229,29 @@ The data is made up: **59 accounts and 194 transactions**, with four rings place
 | **C01–C04** | Testing the **same two stolen cards** with tiny payments | C02 |
 | **M01–M05** | **Money mules** at one address. A07, A10, A13 and A16 send them money, and it is collected in M01. | none |
 | **L01–L05** | A **chain**: A03 sends money to L01, which passes it on to L05. Neighbours in the chain share a phone number. | none |
-| **A01–A40** | Ordinary customers. A05 and A06 share a home; A11 and A12 share a tablet. | none |
+| **T01–T05** | A **transitive ring**: device, then card, then address, then phone | T01 |
+| **X01–X03** | One account connected to **two fraudsters** | X01, X02 |
+| **R01–R03** | Money sent in a **circle** | none |
+
+### Edge cases
+
+| Edge case | Accounts | What happens | What it teaches |
+|---|---|---|---|
+| **Transitive ring** | T01–T05 | One ring, although T01 and T05 share nothing directly | Graphs follow chains of connections |
+| **Fading risk** | T02, T03, T04 | Risk 0.45, then about 0.20, then about 0.06 | Only T02 reaches the 0.3 alert level |
+| **Two fraudsters** | X01, X02 → X03 | X03 gets 0.45 + 0.45 combined = **0.698**, a HIGH alert | Noisy-OR |
+| **Money circle** | R01 → R02 → R03 → R01 | **Missed** by rules and graph | Transfers alone do not form rings |
+| **Large honest family** | A21–A24 | Reported as a ring: a **false alarm** | "3 or more" is too simple |
+| **Contact with two fraudsters** | A04 | Paid F01 and C02, risk **0.36**, alert raised | It may be a victim, so a person must check |
+| **One contact with fraud** | A39 | Paid F01 once, risk 0.2, no alert from risk | Below the 0.3 level |
+| **Two links, one pair** | A26, A27 | Share an address and a device: thicker line, no ring | Two accounts are too few |
+| **Same owner** | A25, A41 | Same device, but **no** shared link | Using your own phone twice is normal |
+| **Busy honest hubs** | A01 (rent), A20 (salaries) | Many connections, no ring | Many links do not mean fraud |
+| **Long money chain** | A35 → … → A39 | No ring | Ordinary transfers can be transitive |
+| **Rule boundary** | A09 → A14 → A02 | ₹50,000 is flagged, ₹49,999 is not | Rules have sharp edges |
+| **No connections** | A40 | Stays alone | Not every account is linked |
+
+**A01–A41** are the ordinary accounts. Apart from A40, they are connected by everyday payments, such as rent, salaries and payments between friends. A05 and A06 share a home, and A11 and A12 share a tablet.
 
 ---
 
@@ -298,16 +322,17 @@ In the details panel, `component_id` is the group number from step 4, `hub_score
 
 ## 9. Results
 
-Accounts that were already flagged are not counted.
+Accounts that were already flagged are not counted. There are **25** other planted fraud accounts.
 
-| Method | Accounts it points out | How many are really in a ring |
-|---|---|---|
-| Simple rule | 8 | **0** |
-| Graph (in a ring, or risk 0.3 or more) | 17 | **17** |
+| Method | Accounts it points out | Planted fraud among them | False alarms |
+|---|---|---|---|
+| Simple rule | 9 | **0** | 9 |
+| Graph (in a ring, or risk 0.3 or more) | 27 | **22** | 5 |
 
-The rule only picks ordinary customers who made a large or unusual purchase. The graph finds ring members whose payments look normal.
+- The graph's 5 false alarms are the honest family (A21–A24) and A04.
+- It **misses 3** accounts: the money circle R01–R03.
 
-**Be careful with these numbers.** We **designed** the demo data to show this difference, so it explains the idea but does **not** prove real-world accuracy. Real data would give both missed fraud and false alarms.
+**Be careful with these numbers.** We **designed** the demo data, including cases where the graph succeeds and fails. It explains the idea but does **not** prove real-world accuracy.
 
 ---
 
@@ -315,10 +340,10 @@ The rule only picks ordinary customers who made a large or unusual purchase. The
 
 Reset the data first.
 
-1. **Full Graph → Accounts only:** the four rings stand out as groups. Point out the two families: linked, but too small to be rings.
-2. **Rules vs Graph:** the rule misses the ring members listed here and flags ordinary customers.
+1. **Full Graph → Accounts only:** point out the coloured clusters and chains, and the grey money transfers joining ordinary customers.
+2. **Rules vs Graph:** compare the two methods, including the false alarms and the missed money circle.
 3. **Rings & Graph:** show `RING-F01`, five accounts on one device. In the risk table, each row explains why the account is risky.
-4. **Path Finder:** try `F02 → F05` (same handset), then `A05 → A06` (a family). Sharing alone is not proof.
+4. **Path Finder:** try `F02 → F05` (same handset), `T01 → T05` (transitive), then `A05 → A06` (a family). Sharing alone is not proof.
 5. **New account:** run `docker compose exec api python fraudmesh.py new-account`. The account `NEW1` buys ₹1,200 of groceries using the ring's phone. The rule does not flag it, but it joins `RING-F01`. Refresh **Alerts** to see its `LINKED_TO_FRAUD` alert.
 6. **Neo4j Browser:** run these queries.
 
@@ -374,7 +399,8 @@ frontend/src/
 ## 12. Limitations
 
 - The data is small and made up.
-- The ring rule is very simple. On real data it could report large families, so it would need more checks, such as account age.
+- The ring rule is very simple. It reports the honest family A21–A24, so it needs more checks, such as account age.
+- It misses fraud that only moves money between accounts, such as the circle R01–R03.
 - Rings, risk and alerts update only when you run `setup` or `new-account`, not live.
 - The weights and the 0.3 alert level were chosen by hand.
 - There is no login or other security. Use it only for demos on your own computer.

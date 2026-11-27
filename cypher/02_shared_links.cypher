@@ -7,18 +7,20 @@
 //
 // - WHERE a1.id < a2.id: store each pair once (the direction has no meaning).
 // - MERGE: running the query again creates nothing new.
+// - Two accounts of the SAME person are not linked: using your own phone twice
+//   is not suspicious.
 // =============================================================================
 
 // name: shared_device
 // Two accounts logged in from the same device.
 MATCH (a1:Account)-[:USES_DEVICE]->(d:Device)<-[:USES_DEVICE]-(a2:Account)
-WHERE a1.id < a2.id
+WHERE a1.id < a2.id AND NOT EXISTS { (a1)<-[:OWNS]-(:User)-[:OWNS]->(a2) }
 MERGE (a1)-[:SHARED_DEVICE {device: d.id}]->(a2);
 
 // name: shared_card
 // Two accounts paid with the same card.
 MATCH (a1:Account)-[:USES_CARD]->(c:Card)<-[:USES_CARD]-(a2:Account)
-WHERE a1.id < a2.id
+WHERE a1.id < a2.id AND NOT EXISTS { (a1)<-[:OWNS]-(:User)-[:OWNS]->(a2) }
 MERGE (a1)-[:SHARED_CARD {card: c.last4}]->(a2);
 
 // name: shared_address

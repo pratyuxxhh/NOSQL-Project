@@ -36,6 +36,6 @@ MERGE (al:Alert {id: 'RISK-' + a.id})
 ON CREATE SET al.type = 'LINKED_TO_FRAUD', al.status = 'OPEN', al.created_at = datetime(),
               al.subject = a.id
 SET al.severity = CASE WHEN a.risk >= 0.6 THEN 'HIGH' ELSE 'MEDIUM' END,
-    al.message = 'Risk ' + toString(a.risk) + ': ' + a.why[0]
+    al.message = 'Risk ' + toString(a.risk) + ': ' + reduce(s = a.why[0], w IN a.why[1..] | s + ' + ' + w)
 MERGE (al)-[:ABOUT]->(a)
 RETURN count(al) AS risk_alerts;

@@ -10,6 +10,7 @@ interface Comparison {
   graph: Side;
   only_graph: string[];
   only_rules: string[];
+  missed: string[];
   rules_explained: string;
   graph_explained: string;
 }
@@ -49,7 +50,7 @@ export default function RulesVsGraph() {
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <Card title="Found only by the graph">
-          <p className="text-sm">Ring members whose transactions all looked normal, so no rule fired.</p>
+          <p className="text-sm">Found through connections although no rule fired. Check this list for false alarms too.</p>
           <Ids ids={data.only_graph} />
         </Card>
         <Card title="Found only by the rules">
@@ -57,6 +58,10 @@ export default function RulesVsGraph() {
           <Ids ids={data.only_rules} />
         </Card>
       </div>
+      <Card className="mt-4" title="Planted fraud that BOTH methods missed">
+        <p className="text-sm">For example, money sent in a circle between accounts that share nothing.</p>
+        <Ids ids={data.missed} />
+      </Card>
     </>
   );
 }

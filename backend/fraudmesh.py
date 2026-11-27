@@ -83,15 +83,19 @@ def sha(value: str) -> str:
 
 
 def demo_data() -> dict[str, list[dict]]:
-    """40 ordinary customers, 4 planted fraud rings, 6 merchants. Deterministic.
+    """Ordinary customers, planted fraud rings, edge cases and 6 merchants. Deterministic.
 
     Ring accounts are named so they are easy to spot in Neo4j Browser:
       F01-F05  share one phone handset (device)      F01 is known fraud
       M01-M05  money mules registered at one address
       C01-C04  test the same stolen cards             C02 is known fraud
       L01-L05  pass money along a chain; neighbours share a phone number
-    Ordinary customers are A01-A40. Two families share an address or a tablet:
-    sharing alone is not proof of fraud.
+    Edge cases (explained where they are created below):
+      T01-T05  transitive ring: each neighbouring pair shares a different thing
+      X01-X03  one account reached by two fraudsters (X01, X02)
+      R01-R03  money sent in a circle, nothing shared (the method misses it)
+    Ordinary customers are A01-A41: pairs, a large family, one person with two
+    accounts and everyday money transfers. Sharing alone is not proof of fraud.
     """
     rng = random.Random(7)
     cities = ["Bengaluru", "Mumbai", "Delhi", "Chennai", "Pune"]
@@ -198,6 +202,91 @@ def demo_data() -> dict[str, list[dict]]:
     for i in range(1, 5):
         amount *= 0.97
         tx(f"L{i:02d}", f"L{i + 1:02d}", amount, to_merchant=False)
+
+    # --- Edge cases ---------------------------------------------------------------
+
+    def new_member(acc: str, name: str, prefix: str, i: int, flagged=False) -> str:
+        """A newly opened account with its own address, phone and device."""
+        return customer(acc, name, address(f"ADDR-{acc}"), phone(f"+91{prefix}{i:08d}"), device(f"D-{acc}"),
+                        flagged=flagged, new=True)
+
+    def share(kind: str, key: str, *accounts: str) -> None:
+        for acc in accounts:
+            d[f"uses_{kind}"].append({"account": acc, kind: key})
+
+    def move_in(acc: str, addr: str) -> None:
+        """Replace the address of an account's owner."""
+        for row in d["lives_at"]:
+            if row["user"] == "U-" + acc:
+                d["addresses"] = [a for a in d["addresses"] if a["id"] != row["address"] or a["id"] == addr]
+                row["address"] = addr
+
+    def pay(source: str, target: str, amount: float) -> None:
+        tx(source, target, amount, to_merchant=False)
+
+    # TRANSITIVE ring: each pair shares a DIFFERENT thing, so T01 and T05 have
+    # nothing in common directly, yet they are one ring. Also shows risk fading.
+    for i in range(1, 6):
+        uid = new_member(f"T{i:02d}", f"Transit {i}", "74", i, flagged=(i == 1))
+        if i == 5:
+            d["has_phone"].append({"user": uid, "phone": sha("+917400000004")})  # T04 - T05: phone
+    share("device", device("D-T12"), "T01", "T02")                              # T01 - T02: device
+    share("card", card("5500000000003333"), "T02", "T03")                       # T02 - T03: card
+    t_address = address("ADDR-T34")                                             # T03 - T04: address
+    move_in("T03", t_address)
+    move_in("T04", t_address)
+
+    # TWO FRAUDSTERS reach one account: their risks combine with noisy-OR.
+    for i in range(1, 4):
+        new_member(f"X{i:02d}", f"Cross {i}", "75", i, flagged=(i < 3))
+    share("device", device("D-X13"), "X01", "X03")
+    share("card", card("5500000000004444"), "X02", "X03")
+
+    # MONEY CIRCLE with nothing shared: planted fraud that this method MISSES,
+    # because money transfers do not form rings.
+    for i in range(1, 4):
+        new_member(f"R{i:02d}", f"Round Trip {i}", "76", i)
+    pay("R01", "R02", 45000)
+    pay("R02", "R03", 44000)
+    pay("R03", "R01", 43000)
+
+    # LARGE HONEST FAMILY: four old accounts at one address. The simple
+    # "3 or more" rule reports them as a ring: a FALSE ALARM.
+    for acc in ("A22", "A23", "A24"):
+        move_in(acc, "ADDR-A21")
+
+    # A COUPLE shares two things (address and device): a stronger link, still only a pair.
+    move_in("A27", "ADDR-A26")
+    share("device", "D-A26", "A27")
+
+    # SAME OWNER: A25's owner has a second account on the same phone. No SHARED link.
+    d["accounts"].append({"id": "A41", "is_flagged": False, "new_account": False})
+    d["owns"].append({"user": "U-A25", "account": "A41"})
+    share("device", "D-A25", "A41")
+    pay("A25", "A41", 5000)
+
+    # ONE-OFF vs REPEATED contact with fraud: A39 paid one fraudster (risk 0.2,
+    # below the alert level); A04 paid two (0.36: an alert, though it may be a victim).
+    pay("A39", "F01", 900)
+    pay("A04", "F01", 1500)
+    pay("A04", "C02", 1100)
+
+    # ORDINARY MONEY FLOWS: never form rings, however far they chain.
+    for acc in ("A02", "A08", "A09", "A14"):  # rent to a landlord (a busy, honest hub)
+        pay(acc, "A01", 18000)
+    for i in range(28, 35):                   # salaries from an employer
+        pay("A20", f"A{i}", 42000)
+    for i in range(35, 39):                   # a long chain of friends
+        pay(f"A{i}", f"A{i + 1}", 2000)
+    for source, target in (("A04", "A05"), ("A06", "A11"), ("A12", "A15"), ("A15", "A17"), ("A17", "A18"),
+                           ("A18", "A19"), ("A19", "A20"), ("A21", "A20"), ("A25", "A28"), ("A26", "A01"),
+                           ("A35", "A20")):
+        pay(source, target, rng.uniform(500, 5000))
+
+    # RULE BOUNDARY: exactly 50,000 is flagged by the rule; 49,999 is not.
+    pay("A09", "A14", 50000)
+    pay("A14", "A02", 49999)
+    # A40 is deliberately left with no links to any other account.
     return d
 
 

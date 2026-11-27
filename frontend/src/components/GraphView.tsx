@@ -147,7 +147,7 @@ export function GraphView({ data, height = 520, highlight, onSelect, layout = "c
             ? { name: "concentric", minNodeSpacing: 40, padding: 30 }
             : small
               ? { name: "circle", padding: 40 }
-              : { name: "cose", animate: false, padding: 30, randomize: true, nodeRepulsion: () => 120000, idealEdgeLength: () => 90, nodeOverlap: 40, gravity: 0.4, numIter: 2500 },
+              : { name: "cose", animate: false, padding: 30, randomize: true, componentSpacing: 140, nodeRepulsion: () => 120000, idealEdgeLength: () => 90, nodeOverlap: 40, gravity: 0.4, numIter: 2500 },
     });
     cy.current.on("mouseover", "edge", (evt) => evt.target.addClass("hover"));
     cy.current.on("mouseout", "edge", (evt) => evt.target.removeClass("hover"));

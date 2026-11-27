@@ -40,5 +40,6 @@ RETURN count(t) AS accounts_reached;
 MATCH (a:Account) WHERE a.risk >= 0.3
 OPTIONAL MATCH (a)-[:INITIATED]->(t:Transaction)-[:PAID_TO]->(m)
 WITH a, sum(CASE WHEN t.amount >= 50000 OR m.risk = 'HIGH' THEN 1 ELSE 0 END) > 0 AS caught_by_rules
-RETURN a.id AS account, a.risk AS risk, caught_by_rules, a.why[0] AS why
+RETURN a.id AS account, a.risk AS risk, caught_by_rules,
+       reduce(s = a.why[0], w IN a.why[1..] | s + ' + ' + w) AS why
 ORDER BY risk DESC, account;

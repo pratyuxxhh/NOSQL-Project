@@ -11,8 +11,10 @@ interface PathResult extends Partial<GraphData> {
 
 const EXAMPLES = [
   ["F02", "F05", "same phone handset"],
+  ["T01", "T05", "transitive ring"],
+  ["R01", "R03", "money circle"],
   ["L01", "L05", "money passed along a chain"],
-  ["M02", "M04", "same address"],
+  ["M02", "M04", "both send money to M01"],
   ["A05", "A06", "a family (not fraud)"],
 ];
 
