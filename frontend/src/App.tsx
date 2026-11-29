@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { setToken, useLoggedIn } from "./api";
+import Login from "./components/Login";
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import Alerts from "./pages/Alerts";
 import FullGraph from "./pages/FullGraph";
@@ -19,6 +21,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
+
+  if (!useLoggedIn()) return <Login />;
 
   return (
     <BrowserRouter>
@@ -41,6 +45,9 @@ export default function App() {
           </nav>
           <button className="mt-3 ml-2 text-xs text-slate-500 underline" onClick={() => setDark(!dark)}>
             {dark ? "Light mode" : "Dark mode"}
+          </button>
+          <button className="mt-3 ml-3 text-xs text-slate-500 underline" onClick={() => setToken(null)}>
+            Log out
           </button>
         </aside>
         <main className="min-w-0 flex-1 p-4 md:p-6">

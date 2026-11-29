@@ -1,17 +1,19 @@
-"""A small read-mostly API for the dashboard. Each endpoint runs one Cypher
+"""A small API for the dashboard. Each endpoint runs one Cypher
 query from ../cypher (or a short one written here) and returns JSON.
 
     uvicorn api:app --reload
 """
 
+import threading
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from neo4j.graph import Node, Path, Relationship
 from pydantic import BaseModel
 
+import auth
 import fraudmesh
 
 driver = fraudmesh.connect()
@@ -32,7 +34,7 @@ async def lifespan(app: FastAPI):
     driver.close()
 
 
-app = FastAPI(title="FraudMesh API", lifespan=lifespan)
+app = FastAPI(title="FraudMesh API", lifespan=lifespan, dependencies=[Depends(auth.require_login)])
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -175,7 +177,10 @@ def alerts(status: str | None = None, type: str | None = None):
         """
         MATCH (al:Alert)
         WHERE ($status IS NULL OR al.status = $status) AND ($type IS NULL OR al.type = $type)
-        RETURN al {.*, created_at: toString(al.created_at)} AS alert
+        OPTIONAL MATCH (al)-[:ABOUT]->(x)
+        OPTIONAL MATCH (acc:Account) WHERE acc = x OR (x:Transaction AND (acc)-[:INITIATED]->(x))
+        RETURN al {.*, created_at: toString(al.created_at),
+                   account: acc.id, account_flagged: acc.is_flagged} AS alert
         ORDER BY CASE al.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END, al.id
         """,
         status=status,
@@ -194,6 +199,41 @@ def update_alert(alert_id: str, body: AlertUpdate):
     if not records:
         raise HTTPException(404, "Alert not found")
     return {"id": alert_id, "status": body.status}
+
+
+# --- Login and marking fraud -----------------------------------------------------
+
+
+class Login(BaseModel):
+    username: str
+    password: str
+
+
+class FlagUpdate(BaseModel):
+    is_flagged: bool
+
+
+# Only one flag change (and re-analysis) at a time.
+analysis_lock = threading.Lock()
+
+
+@app.post("/api/login")
+def log_in(body: Login):
+    return {"token": auth.login(body.username, body.password)}
+
+
+@app.patch("/api/accounts/{account_id}")
+def flag_account(account_id: str, body: FlagUpdate):
+    """Mark or unmark an account as fraud, then recalculate rings, risk and alerts."""
+    with analysis_lock:
+        records, _, _ = driver.execute_query(
+            "MATCH (a:Account {id: $id}) SET a.is_flagged = $flag RETURN a.id AS id",
+            id=account_id, flag=body.is_flagged,
+        )
+        if not records:
+            raise HTTPException(404, "Account not found")
+        fraudmesh.analyse(driver)
+    return {"id": account_id, "is_flagged": body.is_flagged}
 
 
 # --- Rules vs graph --------------------------------------------------------------

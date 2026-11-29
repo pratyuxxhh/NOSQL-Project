@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 const API_URL = "http://localhost:8000";
 
@@ -19,12 +19,32 @@ export interface GraphData {
   edges: GraphEdge[];
 }
 
+// The login token lasts until the browser tab is closed.
+const TOKEN_KEY = "token";
+const getToken = () => sessionStorage.getItem(TOKEN_KEY);
+
+/** Save (or with null, remove) the token and tell the app that it changed. */
+export function setToken(token: string | null) {
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new Event("auth-change"));
+}
+
+function subscribe(onChange: () => void) {
+  window.addEventListener("auth-change", onChange);
+  return () => window.removeEventListener("auth-change", onChange);
+}
+
+export const useLoggedIn = () => useSyncExternalStore(subscribe, () => getToken() !== null);
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = getToken();
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
   if (!response.ok) {
+    if (response.status === 401 && token) setToken(null); // expired, or the API restarted
     const body = await response.json().catch(() => ({}));
     throw new Error(body.detail ?? response.statusText);
   }

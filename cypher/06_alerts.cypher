@@ -29,6 +29,13 @@ SET al.severity = CASE WHEN r.known_fraud > 0 THEN 'CRITICAL' ELSE 'HIGH' END,
 MERGE (al)-[:ABOUT]->(r)
 RETURN count(al) AS ring_alerts;
 
+// name: remove_stale_risk_alerts
+// After an account is flagged or unflagged, some accounts drop below the alert
+// level. Their risk alerts are no longer true, so remove them.
+MATCH (al:Alert {type: 'LINKED_TO_FRAUD'})-[:ABOUT]->(a:Account)
+WHERE a.risk < 0.3
+DETACH DELETE al;
+
 // name: alert_risk
 // Accounts that received high risk from a fraudster (step 5).
 MATCH (a:Account) WHERE a.risk >= 0.3

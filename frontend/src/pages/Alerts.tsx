@@ -9,11 +9,15 @@ interface Alert {
   status: string;
   subject: string;
   message: string;
+  account: string | null; // the account the alert is about (none for ring alerts)
+  account_flagged: boolean | null;
 }
 
 const TYPES = ["", "RING_DETECTED", "LINKED_TO_FRAUD", "RULE_HIT"];
 
 export default function Alerts() {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [status, setStatus] = useState("OPEN");
   const [type, setType] = useState("");
   const query = new URLSearchParams();
@@ -22,8 +26,28 @@ export default function Alerts() {
   const { data, error, reload } = useApi<Alert[]>(`/api/alerts?${query}`);
 
   const setAlertStatus = async (id: string, next: string) => {
-    await api(`/api/alerts/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) });
-    await reload();
+    try {
+      await api(`/api/alerts/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) });
+      setActionError(null);
+      await reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const toggleFraud = async (account: string, flagged: boolean) => {
+    const question = flagged ? `Remove the fraud flag from ${account}?` : `Mark ${account} as fraud?`;
+    if (!window.confirm(`${question} Rings, risk scores and alerts will be recalculated.`)) return;
+    setSaving(account);
+    try {
+      await api(`/api/accounts/${encodeURIComponent(account)}`, { method: "PATCH", body: JSON.stringify({ is_flagged: !flagged }) });
+      setActionError(null);
+      await reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(null);
+    }
   };
 
   return (
@@ -44,20 +68,33 @@ export default function Alerts() {
           </div>
         }
       >
-        <ErrorBox error={error} />
+        <ErrorBox error={actionError ?? error} />
         {!data ? <Loading /> : (
           <Table head={["Severity", "Type", "About", "What happened", "Status", ""]}>
             {data.map((a) => (
               <tr key={a.id}>
                 <Td><Badge value={a.severity} /></Td>
                 <Td className="text-xs whitespace-nowrap">{a.type.replaceAll("_", " ")}</Td>
-                <Td className="font-mono text-xs">{a.subject}</Td>
+                <Td className="font-mono text-xs">
+                  {a.subject}
+                  {a.account_flagged && <> <Badge value="CONFIRMED_FRAUD" /></>}
+                </Td>
                 <Td className="text-xs">{a.message}</Td>
                 <Td><Badge value={a.status} /></Td>
-                <Td>
+                <Td className="whitespace-nowrap">
                   <Button variant="secondary" onClick={() => setAlertStatus(a.id, a.status === "OPEN" ? "RESOLVED" : "OPEN")}>
                     {a.status === "OPEN" ? "Resolve" : "Reopen"}
                   </Button>
+                  {a.account && (
+                    <Button
+                      className="ml-2"
+                      variant={a.account_flagged ? "secondary" : "danger"}
+                      disabled={saving !== null}
+                      onClick={() => toggleFraud(a.account!, !!a.account_flagged)}
+                    >
+                      {saving === a.account ? "Saving…" : a.account_flagged ? "Remove fraud flag" : "Mark as fraud"}
+                    </Button>
+                  )}
                 </Td>
               </tr>
             ))}
